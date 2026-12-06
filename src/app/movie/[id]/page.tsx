@@ -2,6 +2,10 @@ import { getMovies, getMediaById } from '@/lib/data';
 import { notFound } from 'next/navigation';
 import VideoPlayer from '@/components/VideoPlayer';
 import MovieCard from '@/components/MovieCard';
+import Rail from '@/components/Rail';
+import WatchHead from '@/components/WatchHead';
+import MediaDetails from '@/components/MediaDetails';
+import { cardItem } from '@/lib/slim';
 import { Movie } from '@/types';
 
 import type { Metadata } from 'next';
@@ -85,7 +89,12 @@ export default async function MoviePage({ params }: PageProps) {
 function MoviePageView({ movie }: { movie: Movie }) {
   const relatedMovies = getMovies()
     .filter(m => m.id !== movie.id)
-    .slice(0, 6);
+    .sort((a, b) => {
+      const shared = (x: Movie) => x.genres.filter(g => movie.genres.includes(g)).length;
+      return shared(b) - shared(a) || b.rating - a.rating;
+    })
+    .slice(0, 12)
+    .map(cardItem);
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -104,12 +113,6 @@ function MoviePageView({ movie }: { movie: Movie }) {
         genre: movie.genres,
         duration: movie.duration,
         countryOfOrigin: movie.country ? { '@type': 'Country', name: movie.country } : undefined,
-        aggregateRating: {
-          '@type': 'AggregateRating',
-          ratingValue: (movie.rating || 8.5).toFixed(1),
-          bestRating: '10',
-          ratingCount: 145,
-        },
         actor: (movie.actors || []).map(actor => ({
           '@type': 'Person',
           name: actor,
@@ -142,104 +145,33 @@ function MoviePageView({ movie }: { movie: Movie }) {
   };
 
   return (
-    <div className="player-page container">
+    <div className="watch">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <div className="player-header">
-        <div className="player-title-row">
-          <div>
-            <h1 className="player-title">{movie.title}</h1>
-            <div className="player-tags" style={{ marginTop: '8px' }}>
-              <span className="tag-badge" style={{ background: 'var(--brand-gradient)' }}>KINO</span>
-              <span className="tag-badge">★ {movie.rating.toFixed(1)}</span>
-              <span>{movie.year}-yil</span>
-              <span>•</span>
-              <span>{movie.duration || '2 soat'}</span>
-              <span>•</span>
-              <span>{movie.country}</span>
-              <span>•</span>
-              <span style={{ color: 'var(--accent-cyan)' }}>{movie.genres.join(', ')}</span>
-            </div>
-          </div>
-        </div>
+      <div className="watch-bg" aria-hidden="true"><img src={movie.poster} alt="" /></div>
+      <div className="container">
+        <WatchHead item={movie} />
+
+        <VideoPlayer
+          src={movie.videoUrl}
+          poster={movie.backdrop}
+          title={movie.title}
+          mediaItem={movie}
+        />
+
+        <MediaDetails item={movie} />
+
+        {relatedMovies.length > 0 && (
+          <section className="section" style={{ paddingBottom: 48 }}>
+            <div className="section-head"><h2 className="section-title">O&apos;xshash kinolar</h2></div>
+            <Rail label="O'xshash kinolar">
+              {relatedMovies.map((it) => (<MovieCard key={it.id} item={it} />))}
+            </Rail>
+          </section>
+        )}
       </div>
-
-      {/* Main Video Player */}
-      <VideoPlayer
-        src={movie.videoUrl || 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4'}
-        poster={movie.backdrop || movie.poster}
-        title={movie.title}
-        quality={movie.quality || '1080p Full HD'}
-        mediaItem={movie}
-      />
-
-      {/* Movie Details Grid */}
-      <div className="movie-details-grid">
-        <div className="details-poster">
-          <img src={movie.poster} alt={movie.title} />
-        </div>
-
-        <div className="details-info">
-          <div>
-            <h3 style={{ fontSize: '20px', fontWeight: 700, marginBottom: '12px' }}>
-              Film haqida:
-            </h3>
-            <p className="synopsis-text">{movie.description}</p>
-          </div>
-
-          <div className="info-table">
-            <div className="info-row">
-              <span className="label">Asl nomi:</span>
-              <span className="val">{movie.rawTitle || movie.title}</span>
-            </div>
-            <div className="info-row">
-              <span className="label">Chiqarilgan yili:</span>
-              <span className="val">{movie.year}</span>
-            </div>
-            <div className="info-row">
-              <span className="label">Davlat:</span>
-              <span className="val">{movie.country}</span>
-            </div>
-            <div className="info-row">
-              <span className="label">Davomiyligi:</span>
-              <span className="val">{movie.duration || '2 soat 10 daq'}</span>
-            </div>
-            <div className="info-row">
-              <span className="label">Janr:</span>
-              <span className="val">{movie.genres.join(', ')}</span>
-            </div>
-            {movie.actors && movie.actors.length > 0 && (
-              <div className="info-row">
-                <span className="label">Bosh rollarda:</span>
-                <span className="val">{movie.actors.join(', ')}</span>
-              </div>
-            )}
-            <div className="info-row">
-              <span className="label">Sifat:</span>
-              <span className="val" style={{ color: 'var(--accent-cyan)' }}>Full HD 1080p (Tas-ix)</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Related Movies */}
-      {relatedMovies.length > 0 && (
-        <section className="section" style={{ marginTop: '64px' }}>
-          <div className="section-header">
-            <div className="section-title-wrap">
-              <span className="section-indicator"></span>
-              <h2 className="section-title">O'xshash Filmlar</h2>
-            </div>
-          </div>
-          <div className="media-grid">
-            {relatedMovies.map((item) => (
-              <MovieCard key={item.id} item={item} />
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }

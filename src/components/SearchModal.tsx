@@ -2,7 +2,9 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import { norm } from '@/lib/text';
+import { hrefFor } from '@/lib/slim';
+import { IconSearch } from '@/components/Icons';
 
 interface SearchItem {
   id: string;
@@ -13,272 +15,159 @@ interface SearchItem {
   rating: number;
   genres: string[];
   country: string;
-  quality?: string;
   totalEpisodes?: number;
-}
-
-interface SearchModalProps {
-  isOpen: boolean;
-  onClose: () => void;
 }
 
 let searchCache: SearchItem[] | null = null;
 
-export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
+export default function SearchModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<SearchItem[]>(() => searchCache || []);
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      if (searchCache && searchCache.length > 0) {
-        setItems(searchCache);
-      } else {
-        // Load search index once and cache in memory
-        fetch('/api/search')
-          .then(res => res.json())
-          .then(data => {
-            if (data?.items) {
-              searchCache = data.items;
-              setItems(data.items);
-            }
-          })
-          .catch(() => {});
-      }
-
-      setTimeout(() => {
-        inputRef.current?.focus();
-      }, 50);
-    } else {
+    if (!isOpen) {
       setQuery('');
-      setSelectedIndex(0);
+      setSelected(0);
+      return;
     }
+    document.body.style.overflow = 'hidden';
+    const focus = window.setTimeout(() => inputRef.current?.focus(), 40);
+
+    if (searchCache?.length) {
+      setItems(searchCache);
+    } else {
+      setFailed(false);
+      fetch('/api/search')
+        .then((r) => {
+          if (!r.ok) throw new Error(String(r.status));
+          return r.json();
+        })
+        .then((data) => {
+          if (data?.items) {
+            searchCache = data.items;
+            setItems(data.items);
+          }
+        })
+        .catch(() => setFailed(true));
+    }
+    return () => {
+      document.body.style.overflow = '';
+      window.clearTimeout(focus);
+    };
   }, [isOpen]);
 
   const results = useMemo(() => {
-    if (!query.trim()) return items.slice(0, 8);
-    const q = query.toLowerCase().trim();
-    return items.filter(item => 
-      item.title.toLowerCase().includes(q) ||
-      item.genres?.some(g => g.toLowerCase().includes(q)) ||
-      item.country?.toLowerCase().includes(q) ||
-      item.year.toString().includes(q)
-    ).slice(0, 10);
+    const q = norm(query);
+    if (!q) return items.slice(0, 8);
+    return items
+      .filter(
+        (it) =>
+          norm(it.title).includes(q) ||
+          it.genres?.some((g) => norm(g).includes(q)) ||
+          norm(it.country).includes(q) ||
+          String(it.year).includes(q)
+      )
+      .slice(0, 12);
   }, [query, items]);
 
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
+  useEffect(() => setSelected(0), [query]);
 
-  // Keyboard navigation
   useEffect(() => {
     if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      } else if (e.key === 'ArrowDown') {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedIndex(prev => (prev < results.length - 1 ? prev + 1 : 0));
+        setSelected((p) => (results.length ? (p + 1) % results.length : 0));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedIndex(prev => (prev > 0 ? prev - 1 : results.length - 1));
+        setSelected((p) => (results.length ? (p - 1 + results.length) % results.length : 0));
       } else if (e.key === 'Enter') {
-        if (results[selectedIndex]) {
-          const item = results[selectedIndex];
-          const href = item.type === 'series' ? `/series/${item.id}` : `/movie/${item.id}`;
+        const it = results[selected];
+        if (it) {
           onClose();
-          router.push(href);
+          router.push(hrefFor(it));
         } else if (query.trim()) {
           onClose();
           router.push(`/catalog?q=${encodeURIComponent(query.trim())}`);
         }
       }
     };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, results, selectedIndex, query, onClose, router]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, results, selected, query, onClose, router]);
 
   if (!isOpen) return null;
 
+  const go = (href: string) => {
+    onClose();
+    router.push(href);
+  };
+
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9999,
-        background: 'rgba(5, 7, 15, 0.82)',
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-        padding: '80px 20px 40px',
-        animation: 'fadeIn 0.2s ease-out'
-      }}
-      onClick={onClose}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '680px',
-          background: 'var(--bg-card)',
-          borderRadius: 'var(--radius-lg)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.9), 0 0 40px rgba(229, 9, 20, 0.2)',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column'
-        }}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Search Header */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          padding: '18px 24px',
-          borderBottom: '1px solid var(--border-subtle)',
-          gap: '14px'
-        }}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--brand-primary)" strokeWidth="2.5">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Qidiruv" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal-card">
+        <div className="modal-search">
+          <IconSearch size={20} />
           <input
             ref={inputRef}
-            type="text"
-            placeholder="930+ ta kino yoki serial nomini qidiring..."
             value={query}
-            onChange={e => setQuery(e.target.value)}
-            style={{
-              width: '100%',
-              background: 'transparent',
-              border: 'none',
-              outline: 'none',
-              color: '#fff',
-              fontSize: '18px',
-              fontWeight: 600,
-              fontFamily: 'inherit'
-            }}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Nomi, janri, davlati yoki yili"
+            aria-label="Qidiruv so'zi"
+            autoComplete="off"
+            enterKeyHint="search"
           />
-          <span style={{
-            background: 'rgba(255, 255, 255, 0.1)',
-            color: 'var(--text-muted)',
-            fontSize: '11px',
-            fontWeight: 700,
-            padding: '4px 8px',
-            borderRadius: '6px'
-          }}>
-            ESC
-          </span>
         </div>
 
-        {/* Results List */}
-        <div style={{ maxHeight: '440px', overflowY: 'auto', padding: '12px' }}>
-          {results.length > 0 ? (
-            results.map((item, idx) => {
-              const isSelected = idx === selectedIndex;
-              const href = item.type === 'series' ? `/series/${item.id}` : `/movie/${item.id}`;
-              return (
-                <Link
-                  key={item.id}
-                  href={href}
-                  onClick={onClose}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '16px',
-                    padding: '10px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    background: isSelected ? 'rgba(229, 9, 20, 0.12)' : 'transparent',
-                    border: isSelected ? '1px solid rgba(229, 9, 20, 0.3)' : '1px solid transparent',
-                    transition: 'all 0.15s ease'
-                  }}
-                  onMouseEnter={() => setSelectedIndex(idx)}
+        <div className="modal-list">
+          {failed && items.length === 0 ? (
+            <p className="modal-label">Qidiruv ro&apos;yxati yuklanmadi. Internetni tekshirib, qayta oching.</p>
+          ) : results.length > 0 ? (
+            <>
+              <div className="modal-label">{query.trim() ? `${results.length} ta natija` : 'Mashhur asarlar'}</div>
+              {results.map((it, i) => (
+                <button
+                  type="button"
+                  key={it.id}
+                  className={`result ${i === selected ? 'is-sel' : ''}`}
+                  style={{ width: '100%', textAlign: 'left' }}
+                  onMouseEnter={() => setSelected(i)}
+                  onClick={() => go(hrefFor(it))}
                 >
-                  <img
-                    src={item.poster}
-                    alt={item.title}
-                    style={{
-                      width: '46px',
-                      height: '62px',
-                      borderRadius: '6px',
-                      objectFit: 'cover',
-                      flexShrink: 0
-                    }}
-                  />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                      <span style={{
-                        background: item.type === 'series' ? 'var(--brand-gradient)' : 'rgba(255, 255, 255, 0.12)',
-                        color: '#fff',
-                        fontSize: '10px',
-                        fontWeight: 800,
-                        padding: '2px 6px',
-                        borderRadius: '4px'
-                      }}>
-                        {item.type === 'series' ? 'SERIAL' : 'KINO'}
-                      </span>
-                      <h4 style={{
-                        fontSize: '15px',
-                        fontWeight: 700,
-                        color: isSelected ? '#fff' : 'var(--text-main)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap'
-                      }}>
-                        {item.title}
-                      </h4>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', color: 'var(--text-muted)' }}>
-                      <span>{item.year}</span>
-                      <span>•</span>
-                      <span>{item.country}</span>
-                      <span>•</span>
-                      <span style={{ color: 'var(--accent-cyan)' }}>{item.genres?.slice(0, 2).join(', ')}</span>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--accent-gold)', fontSize: '13px', fontWeight: 700 }}>
-                    ★ {item.rating?.toFixed(1) || '8.5'}
-                  </div>
-                </Link>
-              );
-            })
+                  <img className="thumb" src={it.poster} alt="" loading="lazy" onError={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')} />
+                  <span>
+                    <b>{it.title}</b>
+                    <small>
+                      {it.type === 'series' ? `Serial${it.totalEpisodes ? `, ${it.totalEpisodes} qism` : ''}` : 'Kino'}, {it.year}
+                    </small>
+                  </span>
+                  <span className="rate">{it.rating?.toFixed(1)}</span>
+                </button>
+              ))}
+              {query.trim() && (
+                <button type="button" className="result" style={{ width: '100%', textAlign: 'left' }} onClick={() => go(`/catalog?q=${encodeURIComponent(query.trim())}`)}>
+                  <span><b>Katalogda hammasini ko&apos;rish</b><small>&laquo;{query.trim()}&raquo; bo&apos;yicha</small></span>
+                </button>
+              )}
+            </>
           ) : (
-            <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              "{query}" bo'yicha hech narsa topilmadi.
+            <div className="state" style={{ margin: 16, border: 0 }}>
+              <h2>&laquo;{query}&raquo; topilmadi</h2>
+              <p>Imloni tekshiring yoki qisqaroq yozing. Janr yoki yil bo&apos;yicha ham qidirish mumkin.</p>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => go('/catalog')}>Katalogni ochish</button>
             </div>
           )}
         </div>
 
-        {/* Search Footer */}
-        <div style={{
-          padding: '12px 24px',
-          background: 'rgba(0, 0, 0, 0.4)',
-          borderTop: '1px solid var(--border-subtle)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: '12px',
-          color: 'var(--text-dim)'
-        }}>
-          <div style={{ display: 'flex', gap: '16px' }}>
-            <span>↑↓ tanlash</span>
-            <span>↵ ochish</span>
-            <span>ESC chiqish</span>
-          </div>
-          {query.trim() && (
-            <Link
-              href={`/catalog?q=${encodeURIComponent(query.trim())}`}
-              onClick={onClose}
-              style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}
-            >
-              Barcha natijalarni katalogda ko'rish →
-            </Link>
-          )}
+        <div className="modal-foot">
+          <span><kbd>↑↓</kbd>tanlash</span>
+          <span><kbd>Enter</kbd>ochish</span>
+          <span><kbd>Esc</kbd>yopish</span>
         </div>
       </div>
     </div>

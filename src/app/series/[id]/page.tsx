@@ -1,4 +1,5 @@
 import { getSeries, getMediaById } from '@/lib/data';
+import { cardItem } from '@/lib/slim';
 import { notFound } from 'next/navigation';
 import SeriesPlayerView from '@/components/SeriesPlayerView';
 import { Series } from '@/types';
@@ -83,7 +84,14 @@ export default async function SeriesPage({ params }: PageProps) {
     targetSeries = item as Series;
   }
 
-  const allSeries = getSeries().filter(s => s.id !== targetSeries.id);
+  const related = getSeries()
+    .filter(s => s.id !== targetSeries.id)
+    .sort((a, b) => {
+      const shared = (x: Series) => x.genres.filter(g => targetSeries.genres.includes(g)).length;
+      return shared(b) - shared(a) || b.rating - a.rating;
+    })
+    .slice(0, 12)
+    .map(cardItem);
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -102,12 +110,6 @@ export default async function SeriesPage({ params }: PageProps) {
         genre: targetSeries.genres,
         numberOfEpisodes: targetSeries.totalEpisodes || 1,
         countryOfOrigin: targetSeries.country ? { '@type': 'Country', name: targetSeries.country } : undefined,
-        aggregateRating: {
-          '@type': 'AggregateRating',
-          ratingValue: (targetSeries.rating || 8.6).toFixed(1),
-          bestRating: '10',
-          ratingCount: 160,
-        },
       },
       {
         '@type': 'BreadcrumbList',
@@ -141,7 +143,7 @@ export default async function SeriesPage({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <SeriesPlayerView series={targetSeries} relatedSeries={allSeries} />
+      <SeriesPlayerView series={targetSeries} relatedSeries={related} />
     </>
   );
 }

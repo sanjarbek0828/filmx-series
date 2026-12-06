@@ -1,595 +1,263 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { MediaItem } from '@/types';
+import { norm } from '@/lib/text';
 import MovieCard from '@/components/MovieCard';
+import { IconClose, IconFilter } from '@/components/Icons';
 
-interface CatalogViewProps {
-  initialItems: MediaItem[];
-}
+const PAGE = 30;
 
-const GENRES = [
-  { label: 'Barchasi', value: 'all' },
-  { label: '💥 Jangari', value: 'jangari' },
-  { label: '🚀 Fantastika', value: 'fantastika' },
-  { label: '🎭 Drama', value: 'drama' },
-  { label: '⚡ Triller', value: 'triller' },
-  { label: '🗺️ Sarguzasht', value: 'sarguzasht' },
-  { label: '😂 Komediya', value: 'komediya' },
-  { label: '👻 Qo\'rqinchli', value: 'qo\'rqinchli' },
-  { label: '🐱‍🏍 Animatsiya', value: 'animatsiya' },
-  { label: '🥋 Melodrama', value: 'melodrama' },
-];
+const GENRES = ['Jangari', 'Drama', 'Triller', 'Komediya', 'Melodrama', 'Kriminal', 'Qo\'rqinchli', 'Detektiv', 'Sarguzasht', 'Fentezi', 'Fantastika', 'Oilaviy', 'Tarixiy', 'Biografiya', 'Multfilm', 'Anime', 'Harbiy', 'Sport'];
 
 const COUNTRIES = [
-  { label: 'Barcha davlatlar', value: 'all' },
-  { label: '🇺🇸 AQSH', value: 'aqsh' },
-  { label: '🇺🇿 O\'zbekiston', value: 'o\'zbekiston' },
-  { label: '🇰🇷 Janubiy Koreya', value: 'koreya' },
-  { label: '🇮🇳 Hindiston', value: 'hind' },
-  { label: '🇹🇷 Turkiya', value: 'turkiya' },
-  { label: '🇷🇺 Rossiya', value: 'rossiya' },
-  { label: '🇨🇳 Xitoy', value: 'xitoy' },
-  { label: '🇬🇧 Buyuk Britaniya', value: 'britaniya' },
+  { label: 'Hindiston', value: 'hind' },
+  { label: 'AQSH', value: 'aqsh' },
+  { label: 'Janubiy Koreya', value: 'koreya' },
+  { label: 'Turkiya', value: 'turkiya' },
+  { label: 'Buyuk Britaniya', value: 'britaniya' },
+  { label: 'Fransiya', value: 'fransiya' },
+  { label: 'Qozog\'iston', value: 'qozog\'iston' },
+  { label: 'Xitoy', value: 'xitoy' },
+  { label: 'Rossiya', value: 'rossiya' },
+  { label: 'SSSR', value: 'sssr' },
+  { label: 'Yaponiya', value: 'yaponiya' },
+  { label: 'O\'zbekiston', value: 'o\'zbekiston' },
 ];
 
-const YEAR_RANGES = [
-  { label: 'Barcha yillar', value: 'all' },
+const YEARS = [
   { label: '2026', value: '2026' },
   { label: '2025', value: '2025' },
   { label: '2024', value: '2024' },
-  { label: '2020 — 2023', value: '2020-2023' },
-  { label: '2010 — 2019', value: '2010-2019' },
-  { label: '2000 — 2009', value: '2000-2009' },
-  { label: 'Retro (< 2000)', value: 'retro' },
+  { label: '2020–2023', value: '2020-2023' },
+  { label: '2010–2019', value: '2010-2019' },
+  { label: '2000–2009', value: '2000-2009' },
+  { label: '2000-yilgacha', value: 'retro' },
 ];
 
-const RATING_FILTERS = [
-  { label: 'Barcha reytinglar', value: '0' },
-  { label: '⭐ 8.0+', value: '8' },
-  { label: '⭐ 7.0+', value: '7' },
-  { label: '⭐ 6.0+', value: '6' },
+const SORTS = [
+  { label: 'Yangilari oldin', value: 'newest' },
+  { label: 'Reyting bo\'yicha', value: 'rating' },
+  { label: 'Eskilari oldin', value: 'oldest' },
+  { label: 'Nomi (A–Z)', value: 'alpha' },
+  { label: 'Qismlar soni', value: 'episodes' },
 ];
 
-export default function CatalogView({ initialItems }: CatalogViewProps) {
+const TYPES = [
+  { label: 'Hammasi', value: 'all' },
+  { label: 'Kinolar', value: 'movie' },
+  { label: 'Seriallar', value: 'series' },
+];
+
+function inYearRange(year: number, range: string) {
+  if (range === 'retro') return year < 2000;
+  if (/^\d{4}$/.test(range)) return year === Number(range);
+  const [a, b] = range.split('-').map(Number);
+  return year >= a && year <= b;
+}
+
+export default function CatalogView({ initialItems }: { initialItems: MediaItem[] }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const params = useSearchParams();
 
-  // URL state initialization
-  const initialType = searchParams.get('type') || 'all';
-  const initialGenre = searchParams.get('genre') || 'all';
-  const initialCountry = searchParams.get('country') || 'all';
-  const initialYear = searchParams.get('year') || 'all';
-  const initialSort = searchParams.get('sort') || 'newest';
-  const initialQ = searchParams.get('q') || '';
+  // URL — yagona haqiqat manbai: filtr o'zgarsa URL o'zgaradi, havolani ulashish mumkin.
+  const type = params.get('type') || 'all';
+  const genre = params.get('genre') || 'all';
+  const country = params.get('country') || 'all';
+  const year = params.get('year') || 'all';
+  const minRating = params.get('rating') || '0';
+  const sort = params.get('sort') || 'newest';
+  const urlQuery = params.get('q') || '';
 
-  const [query, setQuery] = useState(initialQ);
-  const [typeFilter, setTypeFilter] = useState(initialType);
-  const [genreFilter, setGenreFilter] = useState(initialGenre);
-  const [countryFilter, setCountryFilter] = useState(initialCountry);
-  const [yearFilter, setYearFilter] = useState(initialYear);
-  const [ratingFilter, setRatingFilter] = useState('0');
-  const [sortBy, setSortBy] = useState(initialSort);
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [visibleCount, setVisibleCount] = useState(24);
+  const [query, setQuery] = useState(urlQuery);
+  const [visible, setVisible] = useState(PAGE);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
-  // Sync state if URL changes
+  useEffect(() => setQuery(urlQuery), [urlQuery]);
+
+  const setParam = useCallback(
+    (patch: Record<string, string | null>) => {
+      const next = new URLSearchParams(params.toString());
+      Object.entries(patch).forEach(([k, v]) => {
+        if (!v || v === 'all' || v === '0' || (k === 'sort' && v === 'newest')) next.delete(k);
+        else next.set(k, v);
+      });
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [params, pathname, router]
+  );
+
+  // Qidiruv maydoni: yozib bo'lgach URL'ga yoziladi
   useEffect(() => {
-    const t = searchParams.get('type');
-    const g = searchParams.get('genre');
-    const q = searchParams.get('q');
-    if (t) setTypeFilter(t);
-    if (g) setGenreFilter(g);
-    if (q) setQuery(q);
-  }, [searchParams]);
+    if (query === urlQuery) return;
+    const t = window.setTimeout(() => setParam({ q: query.trim() || null }), 250);
+    return () => window.clearTimeout(t);
+  }, [query, urlQuery, setParam]);
 
-  // Reset pagination on filter changes
+  useEffect(() => setVisible(PAGE), [type, genre, country, year, minRating, sort, urlQuery]);
+
   useEffect(() => {
-    setVisibleCount(24);
-  }, [query, typeFilter, genreFilter, countryFilter, yearFilter, ratingFilter, sortBy]);
+    document.body.style.overflow = sheetOpen ? 'hidden' : '';
+    return () => { document.body.style.overflow = ''; };
+  }, [sheetOpen]);
 
-  // Filter and sort items
-  const filteredItems = useMemo(() => {
-    let result = initialItems.filter((item) => {
-      // Type
-      if (typeFilter !== 'all' && item.type !== typeFilter) {
-        return false;
-      }
+  const items = useMemo(() => {
+    const g = norm(genre);
+    const c = norm(country);
+    const q = norm(urlQuery);
+    const r = parseFloat(minRating) || 0;
 
-      // Genre
-      if (genreFilter !== 'all') {
-        const lowerGenre = genreFilter.toLowerCase();
-        const genreMatch = item.genres?.some((g) => g.toLowerCase().includes(lowerGenre));
-        const titleMatch = item.title?.toLowerCase().includes(lowerGenre);
-        if (!genreMatch && !titleMatch) return false;
-      }
-
-      // Country
-      if (countryFilter !== 'all') {
-        const lowerCountry = countryFilter.toLowerCase();
-        const countryMatch = item.country?.toLowerCase().includes(lowerCountry);
-        const titleMatch = item.title?.toLowerCase().includes(lowerCountry);
-        if (!countryMatch && !titleMatch) return false;
-      }
-
-      // Year
-      if (yearFilter !== 'all') {
-        if (yearFilter === '2026' && item.year !== 2026) return false;
-        if (yearFilter === '2025' && item.year !== 2025) return false;
-        if (yearFilter === '2024' && item.year !== 2024) return false;
-        if (yearFilter === '2020-2023' && (item.year < 2020 || item.year > 2023)) return false;
-        if (yearFilter === '2010-2019' && (item.year < 2010 || item.year > 2019)) return false;
-        if (yearFilter === '2000-2009' && (item.year < 2000 || item.year > 2009)) return false;
-        if (yearFilter === 'retro' && item.year >= 2000) return false;
-      }
-
-      // Rating
-      const minRate = parseFloat(ratingFilter);
-      if (minRate > 0 && (item.rating || 0) < minRate) {
-        return false;
-      }
-
-      // Search Query
-      if (query.trim()) {
-        const q = query.toLowerCase().trim();
-        const titleMatch = item.title.toLowerCase().includes(q);
-        const actorMatch = item.actors?.some((a) => a.toLowerCase().includes(q));
-        const genreMatch = item.genres?.some((g) => g.toLowerCase().includes(q));
-        const countryMatch = item.country?.toLowerCase().includes(q);
-        if (!titleMatch && !actorMatch && !genreMatch && !countryMatch) {
-          return false;
-        }
-      }
-
+    const filtered = initialItems.filter((it) => {
+      if (type !== 'all' && it.type !== type) return false;
+      if (g !== 'all' && !it.genres?.some((x) => norm(x).includes(g))) return false;
+      if (c !== 'all' && !norm(it.country).includes(c)) return false;
+      if (year !== 'all' && !inYearRange(it.year, year)) return false;
+      if (r > 0 && (it.rating || 0) < r) return false;
+      if (q && !(norm(it.title).includes(q) || norm(it.country).includes(q) || it.genres?.some((x) => norm(x).includes(q)) || String(it.year) === q)) return false;
       return true;
     });
 
-    // Sorting
-    return [...result].sort((a, b) => {
-      if (sortBy === 'newest') {
-        return (b.year - a.year) || (b.rating - a.rating);
+    const eps = (it: MediaItem) => (it.type === 'series' ? it.totalEpisodes || 1 : 1);
+    return filtered.sort((a, b) => {
+      switch (sort) {
+        case 'rating': return b.rating - a.rating || b.year - a.year;
+        case 'oldest': return a.year - b.year;
+        case 'alpha': return a.title.localeCompare(b.title, 'uz');
+        case 'episodes': return eps(b) - eps(a);
+        default: return b.year - a.year || b.rating - a.rating;
       }
-      if (sortBy === 'oldest') {
-        return (a.year - b.year);
-      }
-      if (sortBy === 'rating') {
-        return (b.rating - a.rating) || (b.year - a.year);
-      }
-      if (sortBy === 'episodes') {
-        const epsA = a.type === 'series' ? (a as any).totalEpisodes || 1 : 1;
-        const epsB = b.type === 'series' ? (b as any).totalEpisodes || 1 : 1;
-        return epsB - epsA;
-      }
-      if (sortBy === 'alpha') {
-        return a.title.localeCompare(b.title);
-      }
-      return 0;
     });
-  }, [initialItems, query, typeFilter, genreFilter, countryFilter, yearFilter, ratingFilter, sortBy]);
+  }, [initialItems, type, genre, country, year, minRating, sort, urlQuery]);
 
-  const hasActiveFilters =
-    typeFilter !== 'all' ||
-    genreFilter !== 'all' ||
-    countryFilter !== 'all' ||
-    yearFilter !== 'all' ||
-    ratingFilter !== '0' ||
-    query.trim().length > 0;
+  const tags: { key: string; label: string }[] = [];
+  if (type !== 'all') tags.push({ key: 'type', label: TYPES.find((t) => t.value === type)?.label || type });
+  if (genre !== 'all') tags.push({ key: 'genre', label: GENRES.find((x) => norm(x) === norm(genre)) || genre });
+  if (country !== 'all') tags.push({ key: 'country', label: COUNTRIES.find((x) => x.value === country)?.label || country });
+  if (year !== 'all') tags.push({ key: 'year', label: YEARS.find((x) => x.value === year)?.label || year });
+  if (minRating !== '0') tags.push({ key: 'rating', label: `Reyting ${minRating}+` });
+  if (urlQuery) tags.push({ key: 'q', label: `«${urlQuery}»` });
 
-  const resetFilters = () => {
-    setQuery('');
-    setTypeFilter('all');
-    setGenreFilter('all');
-    setCountryFilter('all');
-    setYearFilter('all');
-    setRatingFilter('0');
-    setSortBy('newest');
-    router.replace('/catalog');
-  };
+  const title = type === 'series' ? 'Seriallar' : type === 'movie' ? 'Kinolar' : 'Katalog';
 
   return (
-    <div className="container" style={{ padding: '40px 24px 80px' }}>
-      {/* Page Header */}
-      <div style={{ marginBottom: '32px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '20px' }}>
-        <div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', background: 'rgba(229,9,20,0.1)', border: '1px solid rgba(229,9,20,0.3)', color: '#ff7485', padding: '4px 12px', borderRadius: '999px', fontSize: '12px', fontWeight: 700, marginBottom: '12px' }}>
-            <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#e50914', display: 'inline-block' }} />
-            918+ Asar • 1080p Full HD • O'zbek tilida
-          </div>
-          <h1 style={{ fontSize: 'clamp(28px, 4vw, 40px)', fontWeight: 900, letterSpacing: '-0.02em', marginBottom: '8px' }}>
-            FilmX To'liq Katalogi
-          </h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '15px', maxWidth: '650px' }}>
-            Barcha saralangan tarjima kinolar, premyeralar va to'liq qismli seriallar to'plami. Istalgan janr, davlat yoki yil bo'yicha saralang.
-          </p>
-        </div>
+    <div className="container page">
+      <h1 className="page-title">{title}</h1>
+      <p className="page-lead">Janr, davlat va yil bo&apos;yicha saralang. Tanlovingiz havolada saqlanadi.</p>
 
-        {/* View Mode Switcher */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '4px',
-          background: 'var(--bg-card)',
-          padding: '4px',
-          borderRadius: 'var(--radius-md)',
-          border: '1px solid var(--border-subtle)'
-        }}>
-          <button
-            onClick={() => setViewMode('grid')}
-            className={`catalog-view-toggle ${viewMode === 'grid' ? 'active' : ''}`}
-            title="Kataklar ko'rinishi (Grid)"
-            style={{
-              padding: '8px 14px',
-              borderRadius: 'var(--radius-sm)',
-              background: viewMode === 'grid' ? 'var(--brand-primary)' : 'transparent',
-              color: '#fff',
-              border: 'none',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '13px',
-              fontWeight: 700,
-              transition: 'all 0.2s'
-            }}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
-              <rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
-            </svg>
-            Katak
-          </button>
-          <button
-            onClick={() => setViewMode('list')}
-            className={`catalog-view-toggle ${viewMode === 'list' ? 'active' : ''}`}
-            title="Qatorlar ko'rinishi (List)"
-            style={{
-              padding: '8px 14px',
-              borderRadius: 'var(--radius-sm)',
-              background: viewMode === 'list' ? 'var(--brand-primary)' : 'transparent',
-              color: '#fff',
-              border: 'none',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '13px',
-              fontWeight: 700,
-              transition: 'all 0.2s'
-            }}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" />
-              <line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" />
-            </svg>
-            Ro'yxat
-          </button>
-        </div>
-      </div>
-
-      {/* Main Filter Console */}
-      <div className="filter-console" style={{
-        background: 'var(--bg-card)',
-        border: '1px solid var(--border-glass)',
-        borderRadius: 'var(--radius-lg)',
-        padding: '24px',
-        marginBottom: '28px',
-        backdropFilter: 'blur(20px)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '20px'
-      }}>
-        {/* Row 1: Search & Sort */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
-          {/* Search Box */}
-          <div style={{ position: 'relative', flex: '1', minWidth: '280px', maxWidth: '520px' }}>
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
-            >
-              <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
-              type="text"
-              placeholder="Film nomi, aktyor yoki mavzu bo'yicha qidirish..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="search-input"
-              style={{
-                width: '100%',
-                paddingLeft: '46px',
-                paddingRight: '36px',
-                paddingTop: '12px',
-                paddingBottom: '12px',
-                borderRadius: 'var(--radius-md)',
-                background: 'rgba(7, 10, 18, 0.7)',
-                border: '1px solid var(--border-subtle)',
-                color: '#fff',
-                fontSize: '14px'
-              }}
-            />
-            {query && (
-              <button
-                onClick={() => setQuery('')}
-                style={{
-                  position: 'absolute',
-                  right: '12px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  fontSize: '16px'
-                }}
-              >
-                ✕
-              </button>
-            )}
+      <div className="catalog">
+        <div className={`sheet-backdrop ${sheetOpen ? 'is-open' : ''}`} onClick={() => setSheetOpen(false)} aria-hidden="true" />
+        <aside className={`filters ${sheetOpen ? 'is-open' : ''}`} aria-label="Filtrlar">
+          <div className="catalog-bar" style={{ marginBottom: 0 }}>
+            <strong style={{ fontFamily: 'var(--font-display)', fontSize: 16 }}>Filtrlar</strong>
+            <button type="button" className="icon-btn filter-toggle" onClick={() => setSheetOpen(false)} aria-label="Filtrlarni yopish"><IconClose size={20} /></button>
           </div>
 
-          {/* Quick Stats & Sort Dropdown */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-            <div style={{
-              background: 'rgba(255,255,255,0.04)',
-              border: '1px solid var(--border-subtle)',
-              padding: '8px 16px',
-              borderRadius: 'var(--radius-sm)',
-              fontSize: '13px',
-              color: 'var(--text-muted)'
-            }}>
-              Natija: <strong style={{ color: '#fff', fontSize: '15px' }}>{filteredItems.length}</strong> / {initialItems.length}
+          <div>
+            <label className="field-label" htmlFor="cat-q">Nomi bo&apos;yicha</label>
+            <input id="cat-q" className="input" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Masalan: Forsaj" />
+          </div>
+
+          <div>
+            <span className="field-label" id="lbl-type">Turi</span>
+            <div className="seg" role="group" aria-labelledby="lbl-type">
+              {TYPES.map((t) => (
+                <button key={t.value} type="button" aria-pressed={type === t.value} onClick={() => setParam({ type: t.value })}>{t.label}</button>
+              ))}
             </div>
+          </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Tartiblash:</span>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                style={{
-                  background: 'rgba(7, 10, 18, 0.85)',
-                  color: '#fff',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '8px 14px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  outline: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <option value="newest">Eng yangilari (Yil bo'yicha)</option>
-                <option value="rating">Eng yuqori reyting (IMDb/Kino)</option>
-                <option value="episodes">Ko'p qismlilar (Seriallar)</option>
-                <option value="alpha">Alifbo bo'yicha (A-Z)</option>
-                <option value="oldest">Klassika (Eng eskilari)</option>
+          <div>
+            <span className="field-label" id="lbl-genre">Janr</span>
+            <div className="genre-list" role="group" aria-labelledby="lbl-genre">
+              {GENRES.map((g) => (
+                <button key={g} type="button" className="chip" aria-pressed={norm(genre) === norm(g)} onClick={() => setParam({ genre: norm(genre) === norm(g) ? null : g.toLowerCase() })}>{g}</button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="field-label" htmlFor="cat-country">Davlat</label>
+            <select id="cat-country" className="select" value={country} onChange={(e) => setParam({ country: e.target.value })}>
+              <option value="all">Barchasi</option>
+              {COUNTRIES.map((c) => (<option key={c.value} value={c.value}>{c.label}</option>))}
+            </select>
+          </div>
+
+          <div>
+            <label className="field-label" htmlFor="cat-year">Yil</label>
+            <select id="cat-year" className="select" value={year} onChange={(e) => setParam({ year: e.target.value })}>
+              <option value="all">Barchasi</option>
+              {YEARS.map((y) => (<option key={y.value} value={y.value}>{y.label}</option>))}
+            </select>
+          </div>
+
+          <div>
+            <label className="field-label" htmlFor="cat-rating">Reyting</label>
+            <select id="cat-rating" className="select" value={minRating} onChange={(e) => setParam({ rating: e.target.value })}>
+              <option value="0">Barchasi</option>
+              <option value="9">9 va yuqori</option>
+              <option value="8">8 va yuqori</option>
+              <option value="7">7 va yuqori</option>
+            </select>
+          </div>
+
+          <div className="state-actions" style={{ justifyContent: 'stretch' }}>
+            <button type="button" className="btn btn-lamp" style={{ flex: 1 }} onClick={() => setSheetOpen(false)}>{items.length} ta natijani ko&apos;rish</button>
+          </div>
+        </aside>
+
+        <section aria-live="polite">
+          <div className="catalog-bar">
+            <p className="result-count"><b>{items.length}</b> ta natija</p>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button type="button" className="btn btn-ghost btn-sm filter-toggle" onClick={() => setSheetOpen(true)}>
+                <IconFilter size={16} /> Filtrlar{tags.length ? ` (${tags.length})` : ''}
+              </button>
+              <label className="sr-only" htmlFor="cat-sort">Saralash</label>
+              <select id="cat-sort" className="select" style={{ height: 36, width: 'auto', fontSize: 14 }} value={sort} onChange={(e) => setParam({ sort: e.target.value })}>
+                {SORTS.map((s) => (<option key={s.value} value={s.value}>{s.label}</option>))}
               </select>
             </div>
           </div>
-        </div>
 
-        {/* Row 2: Type Filters */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '13px', color: 'var(--text-dim)', fontWeight: 600, minWidth: '60px' }}>Turi:</span>
-          {[
-            { label: 'Barchasi', value: 'all' },
-            { label: '🎬 To\'liq Kinolar', value: 'movie' },
-            { label: '📺 Ko\'p Qismli Seriallar', value: 'series' },
-          ].map((t) => (
-            <button
-              key={t.value}
-              className={`filter-btn ${typeFilter === t.value ? 'active' : ''}`}
-              onClick={() => setTypeFilter(t.value)}
-              style={{ padding: '7px 16px', fontSize: '13px' }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Row 3: Genres */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '13px', color: 'var(--text-dim)', fontWeight: 600, minWidth: '60px', marginTop: '6px' }}>Janr:</span>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: 1 }}>
-            {GENRES.map((g) => (
-              <button
-                key={g.value}
-                className={`filter-btn ${genreFilter === g.value ? 'active' : ''}`}
-                onClick={() => setGenreFilter(g.value)}
-                style={{ padding: '6px 13px', fontSize: '12px' }}
-              >
-                {g.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Row 4: Country & Year & Rating Selectors */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '16px',
-          flexWrap: 'wrap',
-          paddingTop: '16px',
-          borderTop: '1px solid var(--border-subtle)'
-        }}>
-          {/* Country select */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '13px', color: 'var(--text-dim)' }}>🌍 Davlat:</span>
-            <select
-              value={countryFilter}
-              onChange={(e) => setCountryFilter(e.target.value)}
-              style={{
-                background: 'rgba(7, 10, 18, 0.85)',
-                color: '#fff',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '6px 12px',
-                fontSize: '12px',
-                fontWeight: 600,
-                outline: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              {COUNTRIES.map((c) => (
-                <option key={c.value} value={c.value}>{c.label}</option>
+          {tags.length > 0 && (
+            <div className="active-tags">
+              {tags.map((t) => (
+                <button key={t.key} type="button" className="tag-x" onClick={() => setParam({ [t.key]: null })} aria-label={`${t.label} filtrini olib tashlash`}>
+                  {t.label}<IconClose size={14} />
+                </button>
               ))}
-            </select>
-          </div>
-
-          {/* Year select */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '13px', color: 'var(--text-dim)' }}>📅 Yil:</span>
-            <select
-              value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
-              style={{
-                background: 'rgba(7, 10, 18, 0.85)',
-                color: '#fff',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '6px 12px',
-                fontSize: '12px',
-                fontWeight: 600,
-                outline: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              {YEAR_RANGES.map((y) => (
-                <option key={y.value} value={y.value}>{y.label}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Rating select */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '13px', color: 'var(--text-dim)' }}>⭐ Reyting:</span>
-            <select
-              value={ratingFilter}
-              onChange={(e) => setRatingFilter(e.target.value)}
-              style={{
-                background: 'rgba(7, 10, 18, 0.85)',
-                color: '#fff',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '6px 12px',
-                fontSize: '12px',
-                fontWeight: 600,
-                outline: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              {RATING_FILTERS.map((r) => (
-                <option key={r.value} value={r.value}>{r.label}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Active filter reset button */}
-          {hasActiveFilters && (
-            <button
-              onClick={resetFilters}
-              style={{
-                background: 'rgba(229, 9, 20, 0.15)',
-                color: '#ff4d6d',
-                border: '1px solid rgba(229, 9, 20, 0.4)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '6px 14px',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                marginLeft: 'auto'
-              }}
-            >
-              ✕ Barcha filtrlarni tozalash
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Grid or List Display */}
-      {filteredItems.length > 0 ? (
-        <>
-          {viewMode === 'grid' ? (
-            <div className="media-grid">
-              {filteredItems.slice(0, visibleCount).map((item) => (
-                <MovieCard key={item.id} item={item} variant="default" />
-              ))}
+              <button type="button" className="text-link" onClick={() => router.replace(pathname, { scroll: false })}>Hammasini tozalash</button>
             </div>
+          )}
+
+          {items.length > 0 ? (
+            <>
+              <div className="grid">
+                {items.slice(0, visible).map((it) => (<MovieCard key={it.id} item={it} />))}
+              </div>
+              {visible < items.length && (
+                <div className="load-more">
+                  <button type="button" className="btn btn-ghost" onClick={() => setVisible((v) => v + PAGE)}>
+                    Yana {Math.min(PAGE, items.length - visible)} tasini ko&apos;rsatish
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
-            <div className="media-list-wrapper" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {filteredItems.slice(0, visibleCount).map((item) => (
-                <MovieCard key={item.id} item={item} variant="list" />
-              ))}
+            <div className="state">
+              <h2>Hech narsa topilmadi</h2>
+              <p>Tanlangan filtrlar birga hech bir asarga mos kelmadi. Ba&apos;zilarini olib tashlab ko&apos;ring.</p>
+              <div className="state-actions">
+                <button type="button" className="btn btn-lamp" onClick={() => router.replace(pathname, { scroll: false })}>Filtrlarni tozalash</button>
+              </div>
             </div>
           )}
-
-          {/* Load More Button */}
-          {visibleCount < filteredItems.length && (
-            <div style={{ textAlign: 'center', marginTop: '48px' }}>
-              <button
-                onClick={() => setVisibleCount((prev) => prev + 24)}
-                className="btn-secondary"
-                style={{
-                  padding: '16px 40px',
-                  fontSize: '15px',
-                  fontWeight: 800,
-                  borderRadius: 'var(--radius-md)',
-                  cursor: 'pointer',
-                  border: '1px solid var(--border-glass)',
-                  boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '10px'
-                }}
-              >
-                <span>Yana 24 tasini yuklash</span>
-                <span style={{
-                  background: 'rgba(255,255,255,0.1)',
-                  padding: '3px 8px',
-                  borderRadius: '4px',
-                  fontSize: '12px'
-                }}>
-                  {Math.min(visibleCount, filteredItems.length)} / {filteredItems.length}
-                </span>
-              </button>
-            </div>
-          )}
-        </>
-      ) : (
-        /* Empty State */
-        <div style={{
-          textAlign: 'center',
-          padding: '80px 20px',
-          background: 'var(--bg-card)',
-          borderRadius: 'var(--radius-xl)',
-          border: '1px solid var(--border-subtle)',
-          backdropFilter: 'blur(16px)'
-        }}>
-          <div style={{ fontSize: '48px', marginBottom: '16px' }}>🔍</div>
-          <h3 style={{ fontSize: '22px', fontWeight: 800, marginBottom: '8px' }}>
-            Hech qanday film yoki serial topilmadi
-          </h3>
-          <p style={{ color: 'var(--text-muted)', fontSize: '15px', maxWidth: '450px', margin: '0 auto 24px' }}>
-            Kiritilgan so'z yoki tanlangan parametrlar bo'yicha ma'lumot topilmadi. Filtrlarni o'zgartirib ko'ring.
-          </p>
-          <button
-            onClick={resetFilters}
-            className="btn-primary"
-            style={{ padding: '12px 28px' }}
-          >
-            Filtrlarni tozalash
-          </button>
-        </div>
-      )}
+        </section>
+      </div>
     </div>
   );
 }

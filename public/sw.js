@@ -2,7 +2,7 @@
 // FILMX SERVICE WORKER — ULTRA-FAST CACHING & OFFLINE PWA
 // ═════════════════════════════════════════════════════════
 
-const CACHE_NAME = 'filmx-v2.0';
+const CACHE_NAME = 'filmx-v3.0';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -42,6 +42,22 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
+  // Video/audio va Range so'rovlariga umuman aralashmaymiz: brauzer ularni o'zi (to'g'ridan-to'g'ri) yuklaydi.
+  // Aks holda katta video fayllar keshga tushib, ijro buzilishi mumkin.
+  if (
+    request.destination === 'video' ||
+    request.destination === 'audio' ||
+    request.headers.has('range') ||
+    /\.(mp4|m4v|webm|mkv|m3u8|ts|mp3)(\?|$)/i.test(url.pathname)
+  ) {
+    return;
+  }
+
+  // Boshqa saytlardan keladigan (cross-origin) rasm bo'lmagan so'rovlarga ham tegmaymiz.
+  if (url.origin !== self.location.origin && request.destination !== 'image') {
+    return;
+  }
+
   // Skip non-GET requests, non-http, Next.js internal chunks & dev endpoints
   if (
     request.method !== 'GET' ||
@@ -74,10 +90,7 @@ self.addEventListener('fetch', (event) => {
               }
               return networkResponse;
             })
-            .catch(() => {
-              // Return fallback poster if offline
-              return cache.match('/icons/icon-192x192.png');
-            });
+            .catch(() => Response.error()); // rasm yuklanmasa, sahifadagi zaxira ko'rinish (Poster) ishga tushadi
         });
       })
     );

@@ -1,75 +1,52 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { MediaItem } from '@/types';
+import { slimItem } from '@/lib/slim';
 
 const FAVORITES_KEY = 'filmx_favorites_v1';
+const EVENT = 'filmx_favorites_updated';
+
+function read(): MediaItem[] {
+  try {
+    const stored = localStorage.getItem(FAVORITES_KEY);
+    return stored ? (JSON.parse(stored) as MediaItem[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 export function useFavorites() {
   const [favorites, setFavorites] = useState<MediaItem[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(FAVORITES_KEY);
-      if (stored) {
-        setFavorites(JSON.parse(stored));
-      }
-    } catch (e) {
-      console.error('Failed to load favorites from localStorage', e);
-    } finally {
-      setIsLoaded(true);
-    }
-  }, []);
-
-  const toggleFavorite = (item: MediaItem) => {
-    setFavorites((prev) => {
-      const exists = prev.some((fav) => fav.id === item.id);
-      let updated: MediaItem[];
-      if (exists) {
-        updated = prev.filter((fav) => fav.id !== item.id);
-      } else {
-        updated = [item, ...prev];
-      }
-      try {
-        localStorage.setItem(FAVORITES_KEY, JSON.stringify(updated));
-        window.dispatchEvent(new Event('filmx_favorites_updated'));
-      } catch (e) {
-        console.error('Failed to save favorites to localStorage', e);
-      }
-      return updated;
-    });
-  };
-
-  const isFavorite = (id: string) => {
-    return favorites.some((fav) => fav.id === id);
-  };
-
-  useEffect(() => {
-    const handleSync = () => {
-      try {
-        const stored = localStorage.getItem(FAVORITES_KEY);
-        if (stored) {
-          setFavorites(JSON.parse(stored));
-        } else {
-          setFavorites([]);
-        }
-      } catch (e) {}
-    };
-
-    window.addEventListener('filmx_favorites_updated', handleSync);
-    window.addEventListener('storage', handleSync);
+    setFavorites(read());
+    setIsLoaded(true);
+    const sync = () => setFavorites(read());
+    window.addEventListener(EVENT, sync);
+    window.addEventListener('storage', sync);
     return () => {
-      window.removeEventListener('filmx_favorites_updated', handleSync);
-      window.removeEventListener('storage', handleSync);
+      window.removeEventListener(EVENT, sync);
+      window.removeEventListener('storage', sync);
     };
   }, []);
 
-  return {
-    favorites,
-    isFavorite,
-    toggleFavorite,
-    favoritesCount: favorites.length,
-    isLoaded
-  };
+  const toggleFavorite = useCallback((item: MediaItem) => {
+    // Har doim saqlangan qiymatdan boshlaymiz, shunda bir nechta kartochka bir-biriga xalaqit bermaydi.
+    const current = read();
+    const exists = current.some((f) => f.id === item.id);
+    const updated = exists ? current.filter((f) => f.id !== item.id) : [slimItem(item), ...current];
+    try {
+      localStorage.setItem(FAVORITES_KEY, JSON.stringify(updated));
+    } catch (e) {
+      console.error('Sevimlilarni saqlab bo\'lmadi', e);
+    }
+    setFavorites(updated);
+    window.dispatchEvent(new Event(EVENT));
+  }, []);
+
+  const isFavorite = useCallback((id: string) => favorites.some((f) => f.id === id), [favorites]);
+
+  return { favorites, isFavorite, toggleFavorite, favoritesCount: favorites.length, isLoaded };
 }

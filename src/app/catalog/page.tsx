@@ -1,4 +1,5 @@
 import { getAllMedia } from '@/lib/data';
+import { cardItem } from '@/lib/slim';
 import CatalogView from '@/components/CatalogView';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
@@ -52,7 +53,8 @@ const breadcrumbLd = {
 
 export default function CatalogPage() {
 
-  const allItems = getAllMedia();
+  // Serial qismlari ro'yxati katalogga kerak emas — brauzerga faqat kartochka ma'lumoti yuboriladi.
+  const allItems = getAllMedia().map(cardItem);
 
   return (
     <>
@@ -61,8 +63,8 @@ export default function CatalogPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd) }}
       />
       <Suspense fallback={
-        <div className="container" style={{ padding: '80px 24px', textAlign: 'center' }}>
-          <p style={{ color: 'var(--text-muted)' }}>Katalog yuklanmoqda...</p>
+        <div className="container page">
+          <h1 className="page-title">Katalog</h1>
         </div>
       }>
         <CatalogView initialItems={allItems} />

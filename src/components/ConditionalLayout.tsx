@@ -7,10 +7,10 @@ import MobileBottomNav from '@/components/MobileBottomNav';
 export default function ConditionalLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
+      <a href="#main" className="sr-only">Asosiy kontentga o&apos;tish</a>
       <Navbar />
-      <main style={{ minHeight: '80vh' }}>{children}</main>
+      <main id="main" style={{ minHeight: '70vh' }}>{children}</main>
       <Footer />
-      {/* Native-style floating bottom dock on mobile/tablet devices */}
       <MobileBottomNav />
     </>
   );

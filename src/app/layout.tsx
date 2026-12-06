@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from 'next';
+import '@fontsource-variable/unbounded';
+import '@fontsource-variable/onest';
 import './globals.css';
 import ConditionalLayout from '@/components/ConditionalLayout';
-import PwaRegister from '@/components/PwaRegister';
+import PwaProvider from '@/components/PwaProvider';
 
 export const viewport: Viewport = {
-  themeColor: '#060913',
+  themeColor: '#0d2125',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
@@ -174,10 +176,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body suppressHydrationWarning>
-        <PwaRegister />
-        <ConditionalLayout>
-          {children}
-        </ConditionalLayout>
+        <PwaProvider>
+          <ConditionalLayout>
+            {children}
+          </ConditionalLayout>
+        </PwaProvider>
       </body>
     </html>
   );
